@@ -54,7 +54,7 @@ function picture(bytes: Uint8Array, standalone: boolean): { format: string; byte
     if (type?.tag !== 22 || data?.tag !== 4 || width?.tag !== 2 || height?.tag !== 2)
         throw new Error('Unsupported SES picture structure');
     const format = new TextDecoder().decode(bytes.subarray(type.start, type.end)).toLowerCase();
-    if (!['png', 'ofd', 'jpg', 'jpeg'].includes(format))
+    if (!['png', 'ofd', 'jpg', 'jpeg', 'bmp'].includes(format))
         throw new Error('Unsupported SES picture format');
     return { format, bytes: bytes.slice(data.start, data.end) };
 }

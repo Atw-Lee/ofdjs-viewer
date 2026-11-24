@@ -1,6 +1,6 @@
 {
   "name": "@ofdjs/viewer",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Browser-native OFD parser, Canvas renderer and React viewer",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",

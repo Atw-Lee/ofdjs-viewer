@@ -95,3 +95,31 @@ for (const scenario of ['invalid metadata path', 'damaged raster seal', 'page wi
     if (scenario === 'page without stamps') expect(result.diagnostics).not.toContain('SEAL_RENDER');
   });
 }
+
+test('renders a standalone 32-bit BMP seal with clipping', async ({ page }) => {
+  const entries = unzipSync(new Uint8Array(readFileSync('tests/fixtures/seal-appearances.ofd')));
+  const bmp = Buffer.alloc(70);
+  bmp.write('BM'); bmp.writeUInt32LE(70, 2); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(2, 18); bmp.writeInt32LE(2, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(32, 28);
+  for (let i = 54; i < 70; i += 4) bmp.set([40, 30, 220, 0], i);
+  const der = (tag: number, data: Buffer) => Buffer.concat([Buffer.from([tag, data.length]), data]);
+  const seq = (...fields: Buffer[]) => der(48, Buffer.concat(fields));
+  const picture = seq(der(22, Buffer.from('bmp')), der(4, bmp), der(2, Buffer.from([20])), der(2, Buffer.from([20])));
+  entries['Doc_0/Signs/PNG/Seal.esl'] = seq(seq(seq(), der(22, Buffer.from('fixture')), seq(), picture));
+  entries['Doc_0/Signs/PNG/Signature.xml'] = strToU8('<ofd:Signature xmlns:ofd="http://www.ofdspec.org/2016"><ofd:SignedInfo><ofd:StampAnnot PageRef="1" Boundary="10 10 20 20" Clip="0 0 10 20"/><ofd:Seal><ofd:BaseLoc>Seal.esl</ofd:BaseLoc></ofd:Seal></ofd:SignedInfo></ofd:Signature>');
+  await page.goto('/');
+  const result = await page.evaluate(async bytes => {
+    // @ts-expect-error Browser imports source through Vite.
+    const { getDocument } = await import('/src/index.ts');
+    const doc = await getDocument(new Uint8Array(bytes));
+    try {
+      const p = await doc.getPage(1), viewport = p.getViewport();
+      const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!;
+      await p.render({ canvasContext: ctx, viewport, pixelRatio: 1 }).promise;
+      const pixel = (x: number) => [...ctx.getImageData(Math.round(x * viewport.unit), Math.round(20 * viewport.unit), 1, 1).data];
+      return { colors: [pixel(15), pixel(25)], diagnostics: doc.diagnostics.map((d: { code: string }) => d.code) };
+    } finally { doc.destroy(); }
+  }, [...zipSync(entries)]);
+  expect(result.colors).toEqual([[220, 30, 40, 255], [20, 180, 40, 255]]);
+  expect(result.diagnostics).not.toContain('SEAL_RENDER');
+});
