@@ -94,14 +94,16 @@ export function Preview({ file }: { file: File | null }) {
 }
 ```
 
-组件支持 React 18+。`source` 可以为 `null`；更换文件或卸载时自动取消任务并释放旧文档，支持 StrictMode。组件持有 `onLoad` 返回文档的生命周期，调用方不要提前 `destroy()`。二进制 source 应保持引用稳定，避免每次父组件渲染都新建数组触发重新加载。默认分页显示。勾选“连续显示全部页”或设置 `initialRenderMode="virtual"` 即可连续滚动阅读，关闭后回到视口顶部所在页。
+组件支持 React 18+。`source` 可以为 `null`；更换文件或卸载时自动取消任务并释放旧文档，支持 StrictMode。组件持有 `onLoad` 返回文档的生命周期，调用方不要提前 `destroy()`。二进制 source 应保持引用稳定，避免每次父组件渲染都新建数组触发重新加载。
+
+默认分页显示。勾选“连续显示全部页”或使用 `<OFDViewer source={file} virtual />` 即可连续滚动阅读，关闭后回到视口顶部所在页。
 
 虚拟滚动为每页创建占位，先按进入模式时的当前页尺寸估算，页面靠近视口时再校正实际尺寸。只绘制可见页并预加载前后各一页，离开范围后释放画布。缩放和旋转仅重绘当前范围。混合纸张尺寸可能导致滚动条长度变化。懒加载针对页面绘制，文件仍整体读取，已解析的页面和资源仍由文档缓存。
 
 | 属性 | 说明 |
 | --- | --- |
 | `source` | OFD 文件、二进制数据、URL 或 null |
-| `initialRenderMode` | 初始显示模式，默认 `single`（分页），可设为 `virtual`（连续滚动懒加载） |
+| `virtual` | 布尔值，默认 `false`（分页）。传入 `true` 开启虚拟滚动。属性变化时同步切换模式，用户也可通过工具栏切换。 |
 | `initialScale` | 初始缩放比例，默认 1 |
 | `className` / `style` | 容器样式 |
 | `onLoad(document)` | 文档加载完成，页面尚未保证绘制完成 |

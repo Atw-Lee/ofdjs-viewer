@@ -184,3 +184,17 @@ test('virtual scrolling recycles canvases across 100 pages', async ({ page }) =>
   await toggle.uncheck();
   await expect(page.getByLabel('页码')).toHaveValue('50');
 });
+
+test('virtual prop switches modes without losing the current page', async ({ page }) => {
+  await page.goto('/');
+  await page.addScriptTag({ type: 'module', url: '/tests/browser/virtual-prop.tsx' });
+  const toggle = page.getByRole('button', { name: 'Toggle virtual' });
+  const second = page.locator('.ofd-slot').nth(1);
+  await expect(second).toBeAttached();
+  await second.evaluate(el => el.scrollIntoView());
+  await expect(second.locator('canvas')).toBeInViewport();
+  await toggle.click();
+  await expect(page.getByLabel('页码')).toHaveValue('2');
+  await toggle.click();
+  await expect(second.locator('canvas')).toBeInViewport();
+});

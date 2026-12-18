@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getDocument, type OFDDocument, type OFDSource, type RenderTask, type Diagnostic } from '../index.js';
 export interface OFDViewerProps {
   source: OFDSource | null;
-  initialRenderMode?: 'single' | 'virtual';
+  virtual?: boolean;
   initialScale?: number;
   className?: string;
   style?: CSSProperties;
@@ -12,13 +12,17 @@ export interface OFDViewerProps {
   onDiagnostics?: (diagnostics: readonly Diagnostic[]) => void;
 }
 const asError = (e: unknown): Error => e instanceof Error ? e : new Error(String(e));
-export function OFDViewer({ source, initialRenderMode = 'single', initialScale = 1, className = '', style, onLoad, onError, onDiagnostics }: OFDViewerProps) {
+export function OFDViewer({ source, virtual: virtualProp = false, initialScale = 1, className = '', style, onLoad, onError, onDiagnostics }: OFDViewerProps) {
   const [doc, setDoc] = useState<OFDDocument | null>(null), [page, setPage] = useState(1);
   const [scale, setScale] = useState(initialScale), [rotation, setRotation] = useState(0);
   const [error, setError] = useState(''), [loading, setLoading] = useState(false), [rendering, setRendering] = useState(false);
   const [diagnostics, setDiagnostics] = useState<readonly Diagnostic[]>([]);
-  const [virtual, setVirtual] = useState(initialRenderMode === 'virtual');
+  const [virtual, setVirtual] = useState(virtualProp);
   const current = useRef(1);
+  useEffect(() => {
+    setPage(current.current);
+    setVirtual(virtualProp);
+  }, [virtualProp]);
   const pages = useRef<HTMLDivElement>(null), container = useRef<HTMLDivElement>(null);
   const docRef = useRef(doc); docRef.current = doc;
   const renderQueue = useRef<Promise<void>>(Promise.resolve());
