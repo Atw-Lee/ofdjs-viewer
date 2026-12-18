@@ -46,9 +46,21 @@ VITE_BASE_PATH=/ofdjs-viewer/ npx vite preview
 
 普通根目录部署执行 `npm run build:demo` 即可。此工作流仅发布预览站点，npm 包使用独立发布流程。
 
+## 如何选择预览接口
+
+| 使用场景 | 推荐入口 | 页面绘制与资源释放 |
+| --- | --- | --- |
+| 提取文字、读取元数据或在自己的 Canvas 上绘制指定页 | `getDocument(file)` | 按需调用 `doc.getPage(n)` 和 `page.render()`，用完调用 `doc.destroy()` |
+| 业务已有工具栏，需要翻页、缩放或滚动懒加载 | `createViewer({ container, virtual: true })` | 阅读器管理画布和文档，卸载时调用 `viewer.destroy()` |
+| React 18+ 项目需要现成的预览组件 | `<OFDViewer source={file} virtual />` | 组件管理生命周期，工具栏可隐藏或替换 |
+
+`getDocument` 和 `createViewer` 都从 `@ofdjs/viewer` 导入。前者打开文档，后者创建不含工具栏的阅读器。`viewer.load(file)` 内部会调用 `getDocument`，无需先打开同一文件，也不能将 `doc` 直接传给 `viewer.load()`。
+
+阅读器默认分页显示。`virtual: true` 开启连续滚动，按需绘制可见页和相邻页。懒加载只针对页面绘制，文件仍整体读取。
+
 ## 原生 JavaScript
 
-安装 `@ofdjs/viewer` 后：
+使用 `getDocument` 自行控制绘制时，准备一个 Canvas 和文件来源。只读取文字或元数据时可以跳过绘制。
 
 ```js
 import { getDocument } from '@ofdjs/viewer';
@@ -89,11 +101,15 @@ const viewer = createViewer({
 const unsubscribe = viewer.on('pageChange', ({ pageNumber, numPages }) => {
   console.log(pageNumber, numPages);
 });
+// 如需元数据，直接使用阅读器已打开的文档。它由阅读器负责释放。
+viewer.on('load', doc => console.log(doc.metadata));
 await viewer.load('/sample.ofd');
 
 // 在按钮事件中调用 viewer.nextPage()、viewer.fitToWidth() 等。
 // 组件卸载时调用 unsubscribe() 和 viewer.destroy()。
 ```
+
+`await viewer.load(file)` 完成时，页面可能仍在绘制。需要在当前页显示后隐藏加载动画时，在调用 `load` 前订阅 `renderEnd`，检查事件的 `pageNumber === viewer.getPageNumber()`，避免把预加载页当成当前页。
 
 | 方法 | 行为 |
 | --- | --- |
