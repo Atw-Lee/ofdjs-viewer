@@ -138,3 +138,49 @@ test('renders hexadecimal colors and path clipping into expected pixels', async 
   }, [...zipSync(entries)]);
   expect(pixels).toEqual([[238, 32, 37, 255], [255, 255, 255, 255]]);
 });
+
+test('switches between continuous and single page rendering', async ({ page }) => {
+  await page.goto('/');
+  const toggle = page.getByRole('checkbox', { name: '连续显示全部页' });
+  const sheets = page.locator('.ofd-canvas');
+  await expect(sheets).toHaveCount(1);
+  await toggle.check();
+  await expect(sheets.nth(1)).toBeVisible();
+  await expect(sheets.first()).toHaveAttribute('aria-label', '第 1 页');
+  await toggle.uncheck();
+  await expect(sheets).toHaveCount(1);
+  await expect(page.getByLabel('下一页')).toBeEnabled();
+});
+
+test('virtual scrolling recycles canvases across 100 pages', async ({ page }) => {
+  const entries = unzipSync(new Uint8Array(readFileSync('public/sample.ofd')));
+  const path = 'Doc_0/Document.xml';
+  const pages = Array.from({ length: 100 }, (_, i) =>
+    `<ofd:Page ID="${100 + i}" BaseLoc="Pages/1.xml"/>`).join('');
+  entries[path] = strToU8(new TextDecoder().decode(entries[path]).replace(/<ofd:Pages>.*?<\/ofd:Pages>/s, `<ofd:Pages>${pages}</ofd:Pages>`));
+  await page.goto('/');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'long.ofd', mimeType: 'application/ofd', buffer: Buffer.from(zipSync(entries))
+  });
+  const toggle = page.getByLabel('连续显示全部页');
+  await toggle.check();
+  await expect(page.locator('.ofd-slot')).toHaveCount(100);
+  const stage = page.locator('.ofd-stage');
+  const first = page.locator('canvas[aria-label="第 1 页"]');
+  const last = page.locator('canvas[aria-label="第 100 页"]');
+  await expect(first).toBeVisible();
+  await expect(last).toHaveCount(0);
+  const old = await first.elementHandle();
+  await stage.evaluate(el => el.scrollTop = el.scrollHeight);
+  await expect(last).toBeInViewport();
+  await expect(first).toHaveCount(0);
+  expect(await old!.evaluate(el => (el as HTMLCanvasElement).width)).toBe(0);
+  expect(await stage.locator('canvas').count()).toBeLessThan(5);
+  await stage.evaluate(el => el.scrollTop = 0);
+  await expect(first).toBeInViewport();
+  await expect(last).toHaveCount(0);
+  await page.locator('.ofd-slot').nth(49).evaluate(el => el.scrollIntoView());
+  await expect(page.locator('canvas[aria-label="第 50 页"]')).toBeInViewport();
+  await toggle.uncheck();
+  await expect(page.getByLabel('页码')).toHaveValue('50');
+});
