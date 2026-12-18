@@ -5,7 +5,7 @@ export function Toolbar({ state, actions }: ToolbarProps) {
   return (
     <div className="ofd-toolbar">
       <span className="ofd-brand">OFD<span>JS</span></span><span className="ofd-divider" />
-      <label><input type="checkbox" checked={virtual} onChange={e => { actions.setVirtual(e.target.checked); }} />连续显示全部页</label>
+      <label className="ofd-virtual-toggle"><input type="checkbox" checked={virtual} onChange={e => { actions.setVirtual(e.target.checked); }} />连续显示全部页</label>
       {virtual ? <span>共 {numPages || '—'} 页</span> : <>
       <button aria-label="上一页" disabled={!numPages || page <= 1} onClick={() => actions.prevPage()}>←</button>
       <span className="ofd-pages"><input aria-label="页码" type="number" min={1} max={numPages || 1} value={page} disabled={!numPages} onChange={e => { const n = Number(e.target.value); if (numPages && Number.isInteger(n) && n >= 1 && n <= numPages) actions.goToPage(n); }} /> / {numPages || '—'}</span>
