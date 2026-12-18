@@ -198,3 +198,55 @@ test('virtual prop switches modes without losing the current page', async ({ pag
   await toggle.click();
   await expect(second.locator('canvas')).toBeInViewport();
 });
+
+test('external ref and custom toolbar share navigation state', async ({ page }) => {
+  await page.goto('/');
+  await page.addScriptTag({ type: 'module', url: '/tests/browser/toolbar.tsx' });
+  await expect(page.locator('output')).toHaveText('1');
+  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.ofd-toolbar')).toHaveCount(0);
+  await page.getByText('External next').click();
+  await expect(page.locator('output')).toHaveText('2');
+  await page.getByText('Show custom').click();
+  await page.getByText('Back 2/2').click();
+  await expect(page.getByText('Back 1/2')).toBeDisabled();
+  await expect(page.locator('output')).toHaveText('1');
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', '第 1 页');
+});
+
+test('standalone browser viewer navigates, unsubscribes and disposes', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const path = '/dist/browser/ofdjs.js';
+    const { createViewer }: typeof import('../../src/index') = await import(path);
+    const container = document.createElement('div');
+    container.style.height = '400px';
+    document.body.replaceChildren(container);
+    const viewer = createViewer({ container, virtual: true });
+    const events: number[] = [];
+    const off = viewer.on('pageChange', state => events.push(state.pageNumber));
+    await viewer.load('/sample.ofd');
+    viewer.nextPage();
+    const idle = () => new Promise<void>(resolve => {
+      if (!viewer.getState().rendering) return resolve();
+      const stop = viewer.on('change', state => {
+        if (!state.rendering) { stop(); resolve(); }
+      });
+    });
+    await idle();
+    const scroll = container.firstElementChild!.scrollTop;
+    off();
+    viewer.prevPage();
+    viewer.setVirtual(false);
+    viewer.rotateRight();
+    viewer.zoomIn();
+    await idle();
+    const { pageNumber, rotation, scale } = viewer.getState();
+    const canvas = container.querySelector('canvas')!;
+    const landscape = canvas.width > canvas.height;
+    viewer.destroy();
+    return { events, scroll, pageNumber, rotation, scale, landscape, width: canvas.width, children: container.childElementCount };
+  });
+  expect(result.scroll).toBeGreaterThan(0);
+  expect(result).toMatchObject({ events: [2], pageNumber: 1, rotation: 90, scale: 1.25, landscape: true, width: 0, children: 0 });
+});

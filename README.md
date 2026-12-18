@@ -1,8 +1,8 @@
 # OFD.js
 
-纯浏览器 OFD 解析与 Canvas 2D 渲染引擎，附带 React 阅读器。TypeScript 开发，构建输出标准 JavaScript ES Modules 和类型声明；核心入口不依赖 React。
+纯浏览器 OFD 解析与 Canvas 2D 渲染引擎，提供无框架依赖的通用阅读器和 React 组件。TypeScript 开发，构建输出标准 JavaScript ES Modules 和类型声明；核心入口不依赖 React。
 
-这是可运行的 **0.1 版本**，API 参考 PDF.js 的文档/页面/渲染任务分层，目前不具备 PDF.js 同等的格式覆盖率与成熟度。无需服务端转换，本地文件不上传。
+这是可运行的 **0.2.0 版本**，API 参考 PDF.js 的文档/页面/渲染任务分层，目前不具备 PDF.js 同等的格式覆盖率与成熟度。无需服务端转换，本地文件不上传。
 
 ## 安装
 
@@ -74,6 +74,40 @@ console.log(await page.getTextContent());
 
 加载与渲染均支持 `signal: AbortSignal`。URL 使用浏览器 `fetch`，跨域资源需要服务端允许 CORS。无构建工具时，直接在 `<script type="module">` 中从 `./dist/browser/ofdjs.js` 导入 `getDocument`；此文件已经打包 ZIP 依赖。通过 HTTP 服务访问即可。
 
+## 通用阅读器
+
+原生 JavaScript、Vue 等应用可直接调用 `createViewer`。容器需要有明确的高度，例如 `<div id="reader" style="height:80vh"></div>`。阅读器会在容器内创建滚动区域，无需 React 或额外样式表。
+
+```js
+import { createViewer } from '@ofdjs/viewer';
+
+const viewer = createViewer({
+  container: document.getElementById('reader'),
+  virtual: true,
+  scale: 1,
+});
+const unsubscribe = viewer.on('pageChange', ({ pageNumber, numPages }) => {
+  console.log(pageNumber, numPages);
+});
+await viewer.load('/sample.ofd');
+
+// 在按钮事件中调用 viewer.nextPage()、viewer.fitToWidth() 等。
+// 组件卸载时调用 unsubscribe() 和 viewer.destroy()。
+```
+
+| 方法 | 行为 |
+| --- | --- |
+| `load(source)` | 接受与 `getDocument` 相同的文件来源。文档加载完成时兑现 Promise，绘制异步进行。加载失败时触发 error 并拒绝 Promise。传入 null 清空文档。 |
+| `prevPage()`、`nextPage()`、`goToPage(n)` | 页码从 1 开始，越界时忽略。虚拟模式滚动到目标页。 |
+| `setVirtual(enabled)` | 切换连续滚动与分页，保留当前页 |
+| `zoomIn()`、`zoomOut()`、`setScale(n)`、`fitToWidth()` | 默认比例 1，支持 0.1 到 4，缩放步长 0.25 |
+| `rotate(degrees)`、`rotateLeft()`、`rotateRight()` | 相对旋转，角度为 90 的整数倍，正值顺时针 |
+| `getState()`、`getPageNumber()`、`getPageCount()` | 获取状态快照、当前页和总页数 |
+| `on(event, listener)` | 返回取消订阅函数 |
+| `destroy()` | 取消加载和绘制，释放文档、监听器及阅读器创建的 DOM |
+
+`change`、`pageChange`、`scaleChange`、`rotationChange` 回调接收 `ViewerState`，包含 `pageNumber`、`numPages`、`scale`、`rotation`、`virtual`、`loading`、`rendering`、`error` 和 `diagnostics`。滚动改变当前页也会触发 `pageChange`。每页绘制的 `renderStart` 和 `renderEnd` 回调接收 `{ pageNumber }`，包括预加载页。`load`、`error`、`diagnostics` 分别提供文档、异常和兼容性提示。重新加载会释放原文档。
+
 ## React
 
 ```tsx
@@ -104,11 +138,48 @@ export function Preview({ file }: { file: File | null }) {
 | --- | --- |
 | `source` | OFD 文件、二进制数据、URL 或 null |
 | `virtual` | 布尔值，默认 `false`（分页）。传入 `true` 开启虚拟滚动。属性变化时同步切换模式，用户也可通过工具栏切换。 |
+| `toolbar` | 默认 `true` 使用内置工具栏，`false` 隐藏，传入函数可替换工具栏 |
+| `onStateChange(state)` | 同步阅读器状态，适合外部工具栏 |
 | `initialScale` | 初始缩放比例，默认 1 |
 | `className` / `style` | 容器样式 |
 | `onLoad(document)` | 文档加载完成，页面尚未保证绘制完成 |
 | `onError(error)` | 加载或渲染失败 |
 | `onDiagnostics(items)` | 每次页面绘制完成后的累计兼容性提示 |
+
+### 自定义工具栏
+
+`toolbar` 渲染函数接收 `ToolbarProps`。组件同步状态，业务侧提供布局与按钮。按钮可以直接使用 `actions` 中的翻页、缩放、旋转和模式切换方法。
+
+```tsx
+<OFDViewer source={file} virtual toolbar={({ state, actions }) => (
+  <nav>
+    <button disabled={state.pageNumber <= 1} onClick={actions.prevPage}>上一页</button>
+    <span>{state.pageNumber} / {state.numPages}</span>
+    <button disabled={state.pageNumber >= state.numPages} onClick={actions.nextPage}>下一页</button>
+    <button onClick={actions.zoomIn}>放大</button>
+  </nav>
+)} />
+```
+
+### 把按钮放在阅读器外部
+
+`ref` 提供通用阅读器的操作方法、状态查询和事件订阅。加载由 `source` 控制，组件卸载时自动销毁。
+
+```tsx
+import { useRef, useState } from 'react';
+import { OFDViewer, type OFDViewerRef } from '@ofdjs/viewer/react';
+import '@ofdjs/viewer/react/style.css';
+
+function Preview({ file }: { file: File }) {
+  const ref = useRef<OFDViewerRef>(null);
+  const [canAdvance, setCanAdvance] = useState(false);
+  return <>
+    <button disabled={!canAdvance} onClick={() => ref.current?.nextPage()}>下一页</button>
+    <OFDViewer ref={ref} source={file} toolbar={false} style={{ height: '80vh' }}
+      onStateChange={s => setCanAdvance(s.pageNumber < s.numPages)} />
+  </>;
+}
+```
 
 ## 格式支持
 
@@ -180,7 +251,8 @@ src/core/xml.ts         XML / 路径 / 数值工具
 src/core/document.ts    文档、页面、资源与生命周期
 src/core/path.ts        OFD 路径到 Canvas 指令
 src/core/render.ts      Canvas 渲染任务
-src/react/             React 组件与独立样式
+src/viewer/             通用阅读器、页面调度和状态事件
+src/react/              React 组件、默认工具栏与样式
 scripts/sample.mjs     自有演示 OFD 生成器
 tests/                 单元与浏览器测试
 demo/                  本地集成示例
