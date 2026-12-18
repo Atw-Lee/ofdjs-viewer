@@ -56,7 +56,15 @@ VITE_BASE_PATH=/ofdjs-viewer/ npx vite preview
 
 `getDocument` 和 `createViewer` 都从 `@ofdjs/viewer` 导入。前者打开文档，后者创建不含工具栏的阅读器。`viewer.load(file)` 内部会调用 `getDocument`，无需先打开同一文件，也不能将 `doc` 直接传给 `viewer.load()`。
 
-阅读器默认分页显示。`virtual: true` 开启连续滚动，按需绘制可见页和相邻页。懒加载只针对页面绘制，文件仍整体读取。
+### 接口调用关系
+
+```mermaid
+flowchart TD
+    A["React OFDViewer<br/>内置工具栏、React UI"]
+    B["createViewer<br/>分页、缩放、旋转、懒加载、事件"]
+    C["getDocument<br/>文档解析、资源管理、页面绘制"]
+    A --> B --> C
+```
 
 ## 原生 JavaScript
 
@@ -109,20 +117,18 @@ await viewer.load('/sample.ofd');
 // 组件卸载时调用 unsubscribe() 和 viewer.destroy()。
 ```
 
-`await viewer.load(file)` 完成时，页面可能仍在绘制。需要在当前页显示后隐藏加载动画时，在调用 `load` 前订阅 `renderEnd`，检查事件的 `pageNumber === viewer.getPageNumber()`，避免把预加载页当成当前页。
-
 | 方法 | 行为 |
 | --- | --- |
 | `load(source)` | 接受与 `getDocument` 相同的文件来源。文档加载完成时兑现 Promise，绘制异步进行。加载失败时触发 error 并拒绝 Promise。传入 null 清空文档。 |
-| `prevPage()`、`nextPage()`、`goToPage(n)` | 页码从 1 开始，越界时忽略。虚拟模式滚动到目标页。 |
-| `setVirtual(enabled)` | 切换连续滚动与分页，保留当前页 |
+| `prevPage()`、`nextPage()`、`goToPage(n)` | 页码从 1 开始，越界时忽略。 |
+| `setVirtual(enabled)` | 切换虚拟滚动 |
 | `zoomIn()`、`zoomOut()`、`setScale(n)`、`fitToWidth()` | 默认比例 1，支持 0.1 到 4，缩放步长 0.25 |
 | `rotate(degrees)`、`rotateLeft()`、`rotateRight()` | 相对旋转，角度为 90 的整数倍，正值顺时针 |
 | `getState()`、`getPageNumber()`、`getPageCount()` | 获取状态快照、当前页和总页数 |
 | `on(event, listener)` | 返回取消订阅函数 |
 | `destroy()` | 取消加载和绘制，释放文档、监听器及阅读器创建的 DOM |
 
-`change`、`pageChange`、`scaleChange`、`rotationChange` 回调接收 `ViewerState`，包含 `pageNumber`、`numPages`、`scale`、`rotation`、`virtual`、`loading`、`rendering`、`error` 和 `diagnostics`。滚动改变当前页也会触发 `pageChange`。每页绘制的 `renderStart` 和 `renderEnd` 回调接收 `{ pageNumber }`，包括预加载页。`load`、`error`、`diagnostics` 分别提供文档、异常和兼容性提示。重新加载会释放原文档。
+`change`、`pageChange`、`scaleChange`、`rotationChange` 回调接收 `ViewerState`，包含 `pageNumber`、`numPages`、`scale`、`rotation`、`virtual`、`loading`、`rendering`、`error` 和 `diagnostics`。每页绘制的 `renderStart` 和 `renderEnd` 回调接收 `{ pageNumber }`。`load`、`error`、`diagnostics` 分别提供文档、异常和兼容性提示。重新加载会释放原文档。
 
 ## React
 
@@ -146,14 +152,10 @@ export function Preview({ file }: { file: File | null }) {
 
 组件支持 React 18+。`source` 可以为 `null`；更换文件或卸载时自动取消任务并释放旧文档，支持 StrictMode。组件持有 `onLoad` 返回文档的生命周期，调用方不要提前 `destroy()`。二进制 source 应保持引用稳定，避免每次父组件渲染都新建数组触发重新加载。
 
-默认分页显示。勾选“连续显示全部页”或使用 `<OFDViewer source={file} virtual />` 即可连续滚动阅读，关闭后回到视口顶部所在页。
-
-虚拟滚动为每页创建占位，先按进入模式时的当前页尺寸估算，页面靠近视口时再校正实际尺寸。只绘制可见页并预加载前后各一页，离开范围后释放画布。缩放和旋转仅重绘当前范围。混合纸张尺寸可能导致滚动条长度变化。懒加载针对页面绘制，文件仍整体读取，已解析的页面和资源仍由文档缓存。
-
 | 属性 | 说明 |
 | --- | --- |
 | `source` | OFD 文件、二进制数据、URL 或 null |
-| `virtual` | 布尔值，默认 `false`（分页）。传入 `true` 开启虚拟滚动。属性变化时同步切换模式，用户也可通过工具栏切换。 |
+| `virtual` | 虚拟滚动，默认 `false` |
 | `toolbar` | 默认 `true` 使用内置工具栏，`false` 隐藏，传入函数可替换工具栏 |
 | `onStateChange(state)` | 同步阅读器状态，适合外部工具栏 |
 | `initialScale` | 初始缩放比例，默认 1 |
